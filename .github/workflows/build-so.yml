@@ -1,0 +1,47 @@
+name: Build VehicleFreeCamera ARM64 .so
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate project root
+        id: root
+        run: |
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            unzip -oq "$ZIP_FILE"
+          fi
+          MK=$(find . -maxdepth 3 -path "*/jni/Android.mk" | head -n 1)
+          if [ -z "$MK" ]; then echo "jni/Android.mk not found"; exit 1; fi
+          ROOT=$(dirname "$(dirname "$MK")")
+          echo "root=$ROOT" >> "$GITHUB_OUTPUT"
+
+      - name: Run host unit tests
+        working-directory: ${{ steps.root.outputs.root }}
+        run: g++ -std=c++17 -Wall -Wextra -Werror tests/gesture_test.cpp -o /tmp/gt && /tmp/gt
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+
+      - name: Build ARM64 .so
+        working-directory: ${{ steps.root.outputs.root }}
+        run: |
+          chmod +x build_android.sh
+          ./build_android.sh
+          mkdir -p "$GITHUB_WORKSPACE/out_so"
+          cp libs/arm64-v8a/libVehicleFreeCamera.so "$GITHUB_WORKSPACE/out_so/"
+
+      - name: Upload compiled .so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libVehicleFreeCamera-arm64-v8a
+          path: out_so/libVehicleFreeCamera.so
